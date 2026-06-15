@@ -67,12 +67,44 @@ async def purchase_item(
     player_id: int = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """调用存储过程 fn_purchase_item 购买商品（行级锁防超卖）"""
-    result = await db.execute(
-        text("SELECT * FROM fn_purchase_item(:p, :i)"),
-        {"p": player_id, "i": body.item_id},
-    )
-    row = result.fetchone()
-    await db.commit()
+    """购买商品：检查金币、库存，扣款并记录"""
+    # 获取商品信息
+    item_row = (await db.execute(
+        text("SELECT price_gold, stock, is_limited, is_on_sale FROM shop_item WHERE id = :i"),
+        {"i": body.item_id},
+    )).fetchone()
+    if not item_row:
+        raise HTTPException(status_code=404, detail="商品不存在")
+    if not item_row.is_on_sale:
+        raise HTTPException(status_code=400, detail="商品未上架")
+    if item_row.is_limited and item_row.stock <= 0:
+        raise HTTPException(status_code=400, detail="库存不足")
 
-    return {"success": row.success, "message": row.message}
+    # 获取玩家金币
+    player_row = (await db.execute(
+        text("SELECT gold FROM player WHERE id = :p"),
+        {"p": player_id},
+    )).fetchone()
+    if not player_row:
+        raise HTTPException(status_code=404, detail="玩家不存在")
+    if player_row.gold < item_row.price_gold:
+        raise HTTPException(status_code=400, detail="金币不足")
+
+    # 扣款
+    await db.execute(
+        text("UPDATE player SET gold = gold - :price WHERE id = :p"),
+        {"price": item_row.price_gold, "p": player_id},
+    )
+    # 减库存
+    if item_row.is_limited:
+        await db.execute(
+            text("UPDATE shop_item SET stock = stock - 1 WHERE id = :i"),
+            {"i": body.item_id},
+        )
+    # 记录购买
+    await db.execute(
+        text("INSERT INTO purchase_record(player_id, item_id, currency_type, price_paid) VALUES(:p, :i, 'gold', :price)"),
+        {"p": player_id, "i": body.item_id, "price": item_row.price_gold},
+    )
+    await db.commit()
+    return {"success": True, "message": "购买成功"}

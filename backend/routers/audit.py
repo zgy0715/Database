@@ -1,6 +1,6 @@
 """
 审计日志路由（模块5，仅管理员 require_admin）
-日志过滤查询（动态 WHERE）+ JSONB detail 展示 + 操作统计视图 v_audit_action_stats
+日志过滤查询（动态 WHERE）+ JSON detail 展示 + 操作统计视图 v_audit_action_stats
 """
 import json
 
@@ -38,7 +38,7 @@ async def list_logs(
     out = []
     for r in rows:
         d = dict(r._mapping)
-        # 原生 text() 查询下 asyncpg 返回 jsonb 为字符串，这里解析成对象
+        # 原生 text() 查询下 asyncmy 返回 JSON 为字符串，这里解析成对象
         det = d.get("detail")
         if isinstance(det, str):
             try:

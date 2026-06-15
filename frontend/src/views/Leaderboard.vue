@@ -18,21 +18,21 @@
         </el-table>
       </div>
       <div class="card">
-        <div class="card-title">📈 ELO 排行榜 Top 20 柱状图</div>
+        <div class="card-title">📈 ELO 排行榜 Top 10 柱状图</div>
         <div id="eloBarChart" class="chart-container"></div>
       </div>
     </div>
 
-    <!-- PG同步 -->
+    <!-- MySQL同步 -->
     <div class="card mt-16">
       <div class="card-title">🔄 数据同步</div>
       <div style="text-align:center;padding:40px">
         <p style="color:#8ab4d6;margin-bottom:24px;font-size:14px;line-height:1.8">
-          将 PostgreSQL 玩家 ELO 数据<br/>全量同步到 Redis 排行榜<br/>
+          将 MySQL 玩家 ELO 数据<br/>全量同步到 Redis 排行榜<br/>
           <span style="color:#f0c040">使用 Pipeline 批量写入</span>
         </p>
         <el-button type="primary" size="large" @click="doSync" :loading="syncing">
-          🔄 PG → Redis 全量同步
+          🔄 MySQL → Redis 全量同步
         </el-button>
         <p v-if="syncMsg" style="margin-top:16px;color:#52c41a">{{ syncMsg }}</p>
       </div>
@@ -65,7 +65,7 @@ const loadLB = async () => {
 const drawEloBar = () => {
   const eloBarChart = initChart('eloBarChart')
   if (!eloBarChart) return
-  const top = lbData.value.slice(0, 20)
+  const top = lbData.value.slice(0, 10)
   eloBarChart.setOption({
     tooltip: { trigger: 'axis' },
     grid: { left: 55, right: 20, top: 10, bottom: 30 },

@@ -19,7 +19,7 @@ async def stats_overview(db: AsyncSession = Depends(get_db)):
                 (SELECT COUNT(*) FROM player) AS total_players,
                 (SELECT COUNT(*) FROM match_record WHERE status = 'completed') AS total_matches,
                 (SELECT COUNT(*) FROM hero) AS total_heroes,
-                (SELECT COUNT(*) FROM shop_item WHERE is_on_sale = TRUE) AS shop_items,
+                (SELECT COUNT(*) FROM shop_item WHERE is_on_sale = 1) AS shop_items,
                 (SELECT COALESCE(SUM(price_paid), 0) FROM purchase_record) AS total_revenue
         """)
     )
@@ -119,7 +119,7 @@ async def match_trend(days: int = 30, db: AsyncSession = Depends(get_db)):
         text("""
             SELECT DATE(created_at) AS match_date,
                    COUNT(*) AS match_count,
-                   ROUND(AVG(duration_sec)::DECIMAL, 0) AS avg_duration
+                   ROUND(CAST(AVG(duration_sec) AS DECIMAL), 0) AS avg_duration
             FROM match_record
             WHERE created_at >= :start_date
               AND status = 'completed'
@@ -141,11 +141,25 @@ async def match_trend(days: int = 30, db: AsyncSession = Depends(get_db)):
     }
 
 
-@router.get("/mv-season", summary="物化视图：赛季英雄统计")
+@router.get("/mv-season", summary="赛季英雄统计")
 async def mv_season_stats(db: AsyncSession = Depends(get_db)):
-    """从物化视图查询预计算的赛季英雄统计"""
+    """查询赛季英雄统计（实时聚合）"""
     result = await db.execute(
-        text("SELECT * FROM mv_season_statistics ORDER BY picks DESC LIMIT 20")
+        text("""
+            SELECT mr.season_id, h.name AS hero_name, h.role,
+                   COUNT(*) AS picks,
+                   SUM(CASE WHEN md.team_side = mr.winner_side THEN 1 ELSE 0 END) AS wins,
+                   ROUND(CASE WHEN COUNT(*) = 0 THEN 0 ELSE SUM(CASE WHEN md.team_side = mr.winner_side THEN 1 ELSE 0 END) / COUNT(*) * 100 END, 1) AS win_rate,
+                   ROUND(AVG(md.kda), 2) AS avg_kda,
+                   SUM(CASE WHEN md.is_mvp THEN 1 ELSE 0 END) AS mvp_count
+            FROM match_detail md
+            JOIN hero h ON md.hero_id = h.id
+            JOIN match_record mr ON md.match_id = mr.id
+            WHERE mr.status = 'completed'
+            GROUP BY mr.season_id, h.id, h.name, h.role
+            ORDER BY picks DESC
+            LIMIT 20
+        """)
     )
     rows = result.fetchall()
     return {

@@ -1,5 +1,5 @@
 """
-排行榜服务：Redis Sorted Set 实时排行 + PG 同步恢复
+排行榜服务：Redis Sorted Set 实时排行 + MySQL 同步恢复
 """
 import redis.asyncio as aioredis
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,7 +49,7 @@ class LeaderboardService:
 
     async def sync_from_db(self, db: AsyncSession) -> int:
         """
-        PostgreSQL → Redis 全量同步
+        MySQL → Redis 全量同步
         Redis 重启后调用此方法恢复排行榜数据
         使用 Pipeline 批量写入提高性能
         """

@@ -27,3 +27,15 @@ logs/
 # OS
 .DS_Store
 Thumbs.db
+
+# 临时脚本
+check_data.py
+fix_passwords.py
+init_db.py
+quick_verify.py
+setup_db.py
+sync_redis.py
+test_bcrypt.py
+test_login.py
+test_login2.py
+verify_all.py

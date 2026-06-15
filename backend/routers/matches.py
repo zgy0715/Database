@@ -2,6 +2,7 @@
 对战系统路由：创建对战、结算、查询列表
 """
 import json
+import random
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -36,11 +37,16 @@ async def create_match(
         text("""
             INSERT INTO match_record(season_id, map_name, match_mode, status)
             VALUES(:sid, :m, :md, 'pending')
-            RETURNING id, match_code
         """),
         {"sid": body.season_id, "m": body.map_name, "md": body.match_mode},
     )
-    row = result.fetchone()
+    id_result = await db.execute(text("SELECT LAST_INSERT_ID()"))
+    match_id = id_result.fetchone()[0]
+    row_result = await db.execute(
+        text("SELECT id, match_code FROM match_record WHERE id = :mid"),
+        {"mid": match_id},
+    )
+    row = row_result.fetchone()
     await db.commit()
 
     return {"id": row.id, "match_code": row.match_code, "message": "对战创建成功"}
@@ -68,15 +74,35 @@ async def settle_match(
     me: int = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """调用存储过程 fn_settle_match 进行对战结算（需登录）"""
-    result = await db.execute(
-        text("SELECT * FROM fn_settle_match(:m, :w)"),
+    """对战结算：更新状态、胜方、时长，同步玩家ELO和胜负"""
+    # 检查对战状态
+    status_row = (await db.execute(
+        text("SELECT status FROM match_record WHERE id = :m"), {"m": match_id}
+    )).fetchone()
+    if not status_row:
+        raise HTTPException(status_code=404, detail="对战不存在")
+    if status_row.status != 'in_progress':
+        raise HTTPException(status_code=400, detail="对战状态不允许结算")
+
+    # 结算对战
+    await db.execute(
+        text("""UPDATE match_record SET status = 'completed', winner_side = :w,
+                 ended_at = NOW(), duration_sec = TIMESTAMPDIFF(SECOND, started_at, NOW())
+                 WHERE id = :m"""),
         {"m": match_id, "w": body.winner_side},
     )
-    row = result.fetchone()
+    # 同步玩家数据
+    await db.execute(
+        text("""UPDATE player p JOIN match_detail md ON md.player_id = p.id
+                 SET p.elo_rating = p.elo_rating + md.elo_change,
+                     p.total_matches = p.total_matches + 1,
+                     p.wins = p.wins + IF(md.team_side = :w, 1, 0),
+                     p.losses = p.losses + IF(md.team_side != :w, 1, 0)
+                 WHERE md.match_id = :m"""),
+        {"m": match_id, "w": body.winner_side},
+    )
     await db.commit()
-
-    return {"success": row.success, "message": row.message}
+    return {"success": True, "message": "结算成功"}
 
 
 @router.get("", summary="对战列表")
@@ -143,28 +169,42 @@ class CreateFullMatchRequest(BaseModel):
 @router.get("/lookups/heroes", summary="英雄下拉（建对战用，仅在役英雄）")
 async def lookup_heroes(db: AsyncSession = Depends(get_db)):
     result = await db.execute(
-        text("SELECT id, name, role FROM hero WHERE is_active = TRUE ORDER BY id")
+        text("SELECT id, name, role FROM hero WHERE is_active = 1 ORDER BY id")
     )
     return {"heroes": [dict(r._mapping) for r in result.fetchall()]}
 
 
 @router.post("/create-full", summary="一次性创建满员对战（存储过程 fn_create_match_with_players）")
 async def create_full_match(body: CreateFullMatchRequest, me: int = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """通过 JSONB 数组一次性创建对战+参战名单（触发器自动补 match_code；需登录）"""
+    """通过 JSON 数组一次性创建对战+参战名单"""
     if not body.players:
         raise HTTPException(status_code=400, detail="至少需要一名参战玩家")
-    players_json = json.dumps([p.model_dump() for p in body.players])
+
+    # 生成对战编码
+    import datetime
+    code = f"M-{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}-{random.randint(1000,9999)}"
+
+    # 创建对战记录
+    await db.execute(
+        text("""INSERT INTO match_record(match_code, season_id, map_name, match_mode, status, started_at)
+                 VALUES(:code, :sid, :map, :mode, 'in_progress', NOW())"""),
+        {"code": code, "sid": body.season_id, "map": body.map_name, "mode": body.match_mode},
+    )
+    id_result = await db.execute(text("SELECT LAST_INSERT_ID()"))
+    match_id = id_result.fetchone()[0]
+
+    # 插入参战玩家
     try:
-        result = await db.execute(
-            text("SELECT * FROM fn_create_match_with_players(:sid, :map, :mode, CAST(:players AS JSONB))"),
-            {"sid": body.season_id, "map": body.map_name, "mode": body.match_mode, "players": players_json},
-        )
-        row = result.fetchone()
+        for p in body.players:
+            await db.execute(
+                text("INSERT INTO match_detail(match_id, player_id, hero_id, team_side) VALUES(:m, :p, :h, :t)"),
+                {"m": match_id, "p": p.player_id, "h": p.hero_id, "t": p.team_side},
+            )
         await db.commit()
     except IntegrityError:
         await db.rollback()
         raise HTTPException(status_code=400, detail="创建失败：玩家/英雄不存在，或同一玩家在该对战中重复")
-    return {"match_id": row.out_match_id, "match_code": row.out_match_code, "message": "对战已创建"}
+    return {"match_id": match_id, "match_code": code, "message": "对战已创建"}
 
 
 @router.post("/{match_id}/players", summary="为对战追加参战玩家（插入 match_detail）")

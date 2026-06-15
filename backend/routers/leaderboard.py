@@ -1,5 +1,5 @@
 """
-排行榜路由：Redis 实时排行、PostgreSQL 赛季排行、PG→Redis 同步
+排行榜路由：Redis 实时排行、MySQL 赛季排行、MySQL→Redis 同步
 """
 from fastapi import APIRouter, Depends
 from sqlalchemy import text
@@ -36,7 +36,7 @@ async def season_leaderboard(
     top_n: int = 100,
     db: AsyncSession = Depends(get_db),
 ):
-    """PostgreSQL 赛季段位排行（窗口函数 RANK + LAG + LEAD）"""
+    """MySQL 赛季段位排行（窗口函数 RANK + LAG + LEAD）"""
     result = await db.execute(
         text("""
             SELECT p.nickname, psr.rank_points, rt.name AS rank_name,
@@ -77,13 +77,13 @@ async def season_leaderboard(
     }
 
 
-@router.post("/sync", summary="PG → Redis 同步排行榜")
+@router.post("/sync", summary="MySQL → Redis 同步排行榜")
 async def sync_leaderboard(
     admin_id: int = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """将 PostgreSQL 玩家 ELO 数据同步到 Redis（Redis 重启后恢复）"""
+    """将 MySQL 玩家 ELO 数据全量同步到 Redis（Pipeline 批量写入，Redis 重启后恢复）"""
     result = await db.execute(
         text("SELECT id, elo_rating FROM player ORDER BY elo_rating DESC")
     )

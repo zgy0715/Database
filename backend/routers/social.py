@@ -69,20 +69,37 @@ async def incoming_requests(me: int = Depends(get_current_user), db: AsyncSessio
     return {"requests": out}
 
 
-@router.post("/friend-requests/{req_id}/accept", summary="接受好友请求（存储过程 fn_accept_friend_request）")
+@router.post("/friend-requests/{req_id}/accept", summary="接受好友请求")
 async def accept_request(req_id: int, me: int = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    owner = (await db.execute(
-        text("SELECT addressee_id FROM friend_request WHERE id=:i"), {"i": req_id}
+    """接受好友请求：更新状态、创建双向好友关系"""
+    req_row = (await db.execute(
+        text("SELECT requester_id, addressee_id, status FROM friend_request WHERE id = :i"),
+        {"i": req_id},
     )).fetchone()
-    if not owner:
+    if not req_row:
         raise HTTPException(status_code=404, detail="请求不存在")
-    if owner.addressee_id != me:
+    if req_row.addressee_id != me:
         raise HTTPException(status_code=403, detail="只能处理发给自己的好友请求")
-    row = (await db.execute(text("SELECT * FROM fn_accept_friend_request(:i)"), {"i": req_id})).fetchone()
+    if req_row.status != 'pending':
+        raise HTTPException(status_code=400, detail="请求已处理")
+
+    # 更新请求状态
+    await db.execute(
+        text("UPDATE friend_request SET status = 'accepted', responded_at = NOW() WHERE id = :i"),
+        {"i": req_id},
+    )
+    # 创建双向好友关系
+    await db.execute(
+        text("INSERT INTO friendship(player_id, friend_id) VALUES (:r, :a), (:a, :r)"),
+        {"r": req_row.requester_id, "a": req_row.addressee_id},
+    )
+    # 更新好友计数
+    await db.execute(
+        text("UPDATE player SET friend_count = friend_count + 1 WHERE id IN (:r, :a)"),
+        {"r": req_row.requester_id, "a": req_row.addressee_id},
+    )
     await db.commit()
-    if not row.success:
-        raise HTTPException(status_code=400, detail=row.message)
-    return {"success": True, "message": row.message}
+    return {"success": True, "message": "已添加好友"}
 
 
 @router.post("/friend-requests/{req_id}/reject", summary="拒绝好友请求")

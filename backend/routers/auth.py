@@ -43,13 +43,14 @@ async def register(request: Request, body: RegisterRequest, db: AsyncSession = D
         raise HTTPException(status_code=400, detail="用户名已存在")
 
     password_hash = bcrypt.hash(body.password)
-    result = await db.execute(
+    await db.execute(
         text("""
             INSERT INTO player(username, password_hash, nickname)
-            VALUES(:u, :p, :n) RETURNING id
+            VALUES(:u, :p, :n)
         """),
         {"u": body.username, "p": password_hash, "n": body.nickname},
     )
+    result = await db.execute(text("SELECT LAST_INSERT_ID()"))
     player_id = result.fetchone()[0]
     await db.commit()
 

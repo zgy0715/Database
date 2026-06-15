@@ -67,7 +67,7 @@ echo   API文档: http://localhost:8000/docs
 echo ============================================
 echo.
 echo 首次运行请确保：
-echo   1. PostgreSQL 已安装并运行，且已执行 sql/ 下的初始化脚本
+echo   1. MySQL 已安装并运行，且已执行 init_mysql.py 初始化脚本
 echo   2. Redis 已安装并运行
 echo   3. .env 文件中的数据库连接信息正确
 echo.

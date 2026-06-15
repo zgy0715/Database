@@ -6,18 +6,18 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    # 数据库
-    DATABASE_URL: str = "postgresql+asyncpg://arena_admin:change_me@localhost:5432/arena_clash"
+    # 数据库 - MySQL
+    DATABASE_URL: str = "mysql+asyncmy://arena_admin:arena_pass_2026@localhost:3306/arena_clash"
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
 
     # JWT
-    SECRET_KEY: str = "change_me"
+    SECRET_KEY: str = "dev_secret_0123456789abcdef0123456789abcdef0123456789abcdef0123"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
     # CORS（生产环境设置具体源）
-    CORS_ORIGIN: str = "http://localhost:3000"
+    CORS_ORIGIN: str = "http://localhost:8083"
 
     # 应用
     APP_ENV: str = "development"
